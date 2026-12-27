@@ -15,6 +15,20 @@ _claudebox_engine() {
     return 1
 }
 
+# User-namespace flags for the engine, one per line; none for most.
+# Rootless podman maps the host user to container root, so bind mounts
+# show up root-owned and coder (uid 1000) can't write them, and what
+# coder writes to a volume lands under a subordinate uid. Map the host
+# user to coder instead. Docker passes host uids through unchanged, and
+# podman machine on macOS does its own mapping. Every container that
+# mounts a state volume must use the same mapping, or one can't read
+# what another wrote.
+_claudebox_userns_args() {
+    if [[ $1 == podman && $(uname -s) == Linux ]]; then
+        echo --userns=keep-id:uid=1000,gid=1000
+    fi
+}
+
 # Per-project volume name: prefix + project basename + hash of its real path.
 _claudebox_vol() {
     local _prefix=$1 _real
@@ -27,13 +41,7 @@ _claudebox_run() {
     local _real _vol _git_name _git_email _tz _engine
     local -a _env_args=() _userns_args=()
     _engine=$(_claudebox_engine) || return 1
-    # Rootless podman maps the host user to container root, so the bind
-    # mount shows up root-owned and coder (uid 1000) can't write it. Map
-    # the host user to coder instead. Docker passes host uids through
-    # unchanged, and podman machine on macOS does its own mapping.
-    if [[ $_engine == podman && $(uname -s) == Linux ]]; then
-        _userns_args+=(--userns=keep-id:uid=1000,gid=1000)
-    fi
+    _userns_args=($(_claudebox_userns_args "$_engine"))
     _real=$(cd -P "$(pwd)" && pwd)
     _vol=$(_claudebox_vol "$_prefix")
     _git_name=$(git config --global user.name 2>/dev/null || true)
@@ -82,6 +90,7 @@ cbox() {
 #   cbox-sync-auth --print | ssh worker 'cd ~/proj && cbox-sync-auth -'
 cbox-sync-auth() {
     local _engine _creds="" _print="" _src=""
+    local -a _userns_args=()
     while [[ $# -gt 0 ]]; do
         case $1 in
             --print) _print=1; shift ;;
@@ -113,7 +122,9 @@ cbox-sync-auth() {
     fi
     _engine=$(_claudebox_engine) || return 1
     "$_engine" pull --quiet ghcr.io/jvasileff/claudebox:sync-auth 2>/dev/null || true
+    _userns_args=($(_claudebox_userns_args "$_engine"))
     printf '%s' "$_creds" | "$_engine" run -i --rm --network=none \
+        "${_userns_args[@]}" \
         -v "$(_claudebox_vol claudebox):/home/coder/.claude:z" \
         ghcr.io/jvasileff/claudebox:sync-auth
 }

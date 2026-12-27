@@ -136,6 +136,13 @@ codexbox() {
     _claudebox_run codexbox .codex "$@"
 }
 
+pibox() {
+    if [[ $# -eq 0 ]]; then
+        set -- pi
+    fi
+    _claudebox_run pibox .pi/agent "$@"
+}
+
 # Run the unsandboxed base image. Options before `--` go to the container
 # engine (e.g. volume mounts); anything after `--` is the command run in
 # the container:

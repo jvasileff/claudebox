@@ -67,18 +67,19 @@ docker build -f Dockerfile --target base -t claudebox:base context
 
 ### Shell functions
 
-Source `claudebox.sh` from your shell config to get the `cbox` and `codexbox`
-functions:
+Source `claudebox.sh` from your shell config to get the `cbox`, `codexbox`, and
+`pibox` functions:
 
 ```bash
 source /path/to/claudebox/claudebox.sh
 ```
 
 Then just `cd` into any project and run `cbox`. To run OpenAI Codex instead,
-use `codexbox`.
+use `codexbox`, or `pibox` for [pi](https://github.com/earendil-works/pi).
 
-Each tool gets its own isolated volume — `cbox` mounts `~/.claude` and
-`codexbox` mounts `~/.codex`. Neither tool has access to the other's state.
+Each tool gets its own isolated volume — `cbox` mounts `~/.claude`,
+`codexbox` mounts `~/.codex`, and `pibox` mounts `~/.pi/agent`. No tool has
+access to another's state.
 
 The functions read `user.name` and `user.email` from your host git config and pass
 them into the container as `GIT_AUTHOR_NAME`, `GIT_COMMITTER_NAME`, etc. Only name

@@ -301,6 +301,52 @@ RUN prefix="$(su - coder -c '. ~/.nvm/nvm.sh && npm prefix -g' | tail -1)" \
         /out/
 
 # ======================================================================
+# Stage: agy_agent
+# Installs Google Antigravity CLI (`agy`). It is a single native binary,
+# not an npm package. Same pattern as the stages above: stage only /out so
+# base can COPY --link it in, and a release of agy leaves the other agent
+# stages cached.
+# ======================================================================
+FROM toolchain AS agy_agent
+
+# CI resolves version, URL, and sha512 from the release manifest; the URL
+# carries a build id, so version alone is not enough. Local builds leave
+# these empty and fetch the manifest for their architecture.
+ARG AGY_VERSION=
+ARG AGY_URL=
+ARG AGY_SHA512=
+
+RUN set -eu; \
+    arch=$(dpkg --print-architecture); \
+    case "$arch" in amd64|arm64) ;; *) echo "unsupported arch: $arch" >&2; exit 1 ;; esac; \
+    if [ -n "${AGY_VERSION:-}" ] || [ -n "${AGY_URL:-}" ] || [ -n "${AGY_SHA512:-}" ]; then \
+        [ -n "${AGY_VERSION:-}" ] && [ -n "${AGY_URL:-}" ] && [ -n "${AGY_SHA512:-}" ] \
+            || { echo "AGY_VERSION, AGY_URL, and AGY_SHA512 must be set together" >&2; exit 1; }; \
+        version=$AGY_VERSION; url=$AGY_URL; sha512=$AGY_SHA512; \
+    else \
+        manifest=$(curl -fsSL "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_${arch}.json"); \
+        version=$(printf '%s' "$manifest" | jq -r '.version // empty'); \
+        url=$(printf '%s' "$manifest" | jq -r '.url // empty'); \
+        sha512=$(printf '%s' "$manifest" | jq -r '.sha512 // empty'); \
+    fi; \
+    [ -n "$version" ] && [ -n "$url" ] && [ -n "$sha512" ] \
+        || { echo "missing agy release metadata" >&2; exit 1; }; \
+    printf '%s' "$sha512" | grep -Eq '^[0-9a-f]{128}$' \
+        || { echo "invalid agy sha512: $sha512" >&2; exit 1; }; \
+    echo "Installing agy ${version}"; \
+    tmp=$(mktemp -d); \
+    trap 'rm -rf "$tmp"' EXIT; \
+    curl -fsSL -o "$tmp/cli.tar.gz" "$url"; \
+    actual=$(sha512sum "$tmp/cli.tar.gz" | cut -d' ' -f1); \
+    [ "$actual" = "$sha512" ] \
+        || { echo "agy checksum mismatch: expected $sha512, got $actual" >&2; exit 1; }; \
+    tar -xzf "$tmp/cli.tar.gz" -C "$tmp" antigravity; \
+    mkdir -p /out /home/coder/.local/bin; \
+    install -o coder -g coder -m 0755 "$tmp/antigravity" /home/coder/.local/bin/agy; \
+    cp -a --parents /home/coder/.local/bin/agy /out/; \
+    rm -rf "$tmp"
+
+# ======================================================================
 # Stage: base
 # Adds AI coding tools and daily OS security patches. Published as
 # ghcr.io/.../claudebox:base — fully usable, without the sandbox setup.
@@ -323,11 +369,17 @@ COPY --chown=coder:coder home/dot.npmrc /home/coder/.npmrc
 COPY --link --from=claude_agent /out/ /
 COPY --link --from=codex_agent  /out/ /
 COPY --link --from=pi_agent     /out/ /
+COPY --link --from=agy_agent    /out/ /
 
 ENV CLAUDE_CONFIG_DIR=/home/coder/.claude
 # Also set in managed-settings.json env, but baked here too so it is in the
 # process environment from startup, ahead of any settings load.
 ENV CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1
+# The sandbox has no OS keyring/D-Bus, so keep Antigravity CLI tokens in a file
+# inside the ~/.gemini volume. The image is immutable, so disable the
+# background self-updater; agybox runs `agy update` on launch instead.
+ENV AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true
+ENV AGY_CLI_DISABLE_AUTO_UPDATE=true
 
 # -- Default config templates -----------------------------------------
 # Canonical defaults live in /etc/skel (inherited by the sandbox stage,
@@ -351,6 +403,9 @@ ENV CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1
 COPY --chown=coder:coder             home/dot.gitconfig             /etc/skel/.gitconfig
 COPY --chown=coder:coder             home/dot.claude.claude.json    /etc/skel/.claude/.claude.json
 COPY --chown=coder:coder             home/dot.claude.settings.json  /etc/skel/.claude/settings.json
+# Pre-trust the fixed /workspaces/project workspace for Antigravity CLI;
+# without it the trust prompt appears even with --dangerously-skip-permissions.
+COPY --chown=coder:coder             home/dot.gemini.antigravity-cli.settings.json /etc/skel/.gemini/antigravity-cli/settings.json
 # Statusline script: baked to a non-volume path so it is always fresh from the
 # image (no runtime sync); statusLine.command in settings.json points here.
 COPY --chmod=0755                    libexec/claude-statusline.sh   /usr/local/libexec/claude-statusline.sh
@@ -358,17 +413,17 @@ COPY --chmod=0755                    libexec/claude-statusline.sh   /usr/local/l
 # above the ~/.claude volume, so it is always fresh and can never go stale on an
 # existing volume. Per-volume defaults belong in ~/.claude/settings.json instead.
 #
-# The policy text in etc/agents/AGENTS.md is tool-neutral and feeds all three
+# The policy text in etc/agents/AGENTS.md is tool-neutral and feeds all four
 # agents, from one source, at two baked paths:
 #
 #   /etc/claude-code/CLAUDE.md  the Linux path Claude Code reads org-wide
 #                               instructions from. It loads ahead of the user
 #                               and project CLAUDE.md, and claudeMdExcludes
 #                               cannot suppress it.
-#   /etc/agents/AGENTS.md       codex and pi read no global instructions file
-#                               under /etc, so container-init points
-#                               ~/.codex/AGENTS.md and ~/.pi/agent/AGENTS.md
-#                               at this one.
+#   /etc/agents/AGENTS.md       codex, pi, and Antigravity CLI read no global
+#                               instructions file under /etc, so container-init
+#                               points ~/.codex/AGENTS.md, ~/.pi/agent/AGENTS.md,
+#                               and ~/.gemini/AGENTS.md at this one.
 #
 # Same reasoning as the settings above: both are baked outside the volumes, so
 # editing them means rebuilding the image rather than reaching into a running
@@ -379,7 +434,9 @@ COPY --chmod=0644                    etc/agents/AGENTS.md                   /etc
 COPY --chmod=0644                    etc/agents/AGENTS.md                   /etc/agents/AGENTS.md
 RUN su - coder -c "cp -a /etc/skel/.gitconfig ~/.gitconfig \
     && rm -rf ~/.claude && mkdir -p ~/.claude \
-    && cp -a /etc/skel/.claude/. ~/.claude/"
+    && cp -a /etc/skel/.claude/. ~/.claude/ \
+    && rm -rf ~/.gemini && mkdir -p ~/.gemini \
+    && cp -a /etc/skel/.gemini/. ~/.gemini/"
 
 # -- Daily OS security patches ----------------------------------------
 # Kept last: its daily churn must not invalidate the steps above.
@@ -444,14 +501,14 @@ USER root
 
 # -- Volume mount points -----------------------------------------------
 # Pre-create as coder:coder so Docker honors ownership for new volumes.
-# Clear the baked ~/.claude (installer artifacts + baked defaults); only
-# volume data belongs here, and container-init re-seeds the defaults from
-# /etc/skel at runtime. Drop the baked ~/.gitconfig too, so the runtime
-# seed — which skips it under DEVCONTAINER — governs whether the default
-# git config is installed.
-RUN rm -rf /home/coder/.claude /home/coder/.gitconfig \
-    && mkdir -p /home/coder/.claude /home/coder/.codex \
-    && chown coder:coder /home/coder/.claude /home/coder/.codex
+# Clear the baked ~/.claude and ~/.gemini (installer artifacts + baked
+# defaults); only volume data belongs here, and container-init re-seeds the
+# defaults from /etc/skel at runtime. Drop the baked ~/.gitconfig too, so
+# the runtime seed — which skips it under DEVCONTAINER — governs whether the
+# default git config is installed.
+RUN rm -rf /home/coder/.claude /home/coder/.gemini /home/coder/.gitconfig \
+    && mkdir -p /home/coder/.claude /home/coder/.codex /home/coder/.gemini \
+    && chown coder:coder /home/coder/.claude /home/coder/.codex /home/coder/.gemini
 
 # -- Firewall script (must be in place before sudoers references it) --
 COPY libexec/init-firewall.sh /usr/local/libexec/init-firewall.sh

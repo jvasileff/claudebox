@@ -11,7 +11,7 @@ env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/claudebox
 
 jobs:
-  # Resolve tool versions once so both arch builds use identical pins
+  # Resolve tool versions once so both arch builds share pins where available
   # (and so unchanged tools produce identical cache keys night to night).
   versions:
     runs-on: ubuntu-latest
@@ -21,6 +21,12 @@ jobs:
       claude_version: ${{ steps.resolve.outputs.claude_version }}
       codex_version: ${{ steps.resolve.outputs.codex_version }}
       pi_versions: ${{ steps.resolve.outputs.pi_versions }}
+      agy_version_amd64: ${{ steps.resolve.outputs.agy_version_amd64 }}
+      agy_url_amd64: ${{ steps.resolve.outputs.agy_url_amd64 }}
+      agy_sha512_amd64: ${{ steps.resolve.outputs.agy_sha512_amd64 }}
+      agy_version_arm64: ${{ steps.resolve.outputs.agy_version_arm64 }}
+      agy_url_arm64: ${{ steps.resolve.outputs.agy_url_arm64 }}
+      agy_sha512_arm64: ${{ steps.resolve.outputs.agy_sha512_arm64 }}
     steps:
       - name: Resolve tool versions
         id: resolve
@@ -41,12 +47,38 @@ jobs:
             pi_versions="$pi_versions$p@$(npm view "@earendil-works/$p" version) "
           done
 
+          agy_manifest_base="https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests"
+          for arch in amd64 arm64; do
+            manifest=$(curl -fsSL "$agy_manifest_base/linux_${arch}.json")
+            version=$(printf '%s\n' "$manifest" | jq -r '.version // empty')
+            url=$(printf '%s\n' "$manifest" | jq -r '.url // empty')
+            sha512=$(printf '%s\n' "$manifest" | jq -r '.sha512 // empty')
+            [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+              || { echo "unexpected agy $arch version: $version" >&2; exit 1; }
+            [[ $url == https://* ]] \
+              || { echo "unexpected agy $arch url: $url" >&2; exit 1; }
+            [[ $sha512 =~ ^[0-9a-f]{128}$ ]] \
+              || { echo "unexpected agy $arch sha512: $sha512" >&2; exit 1; }
+            printf -v "agy_version_$arch" '%s' "$version"
+            printf -v "agy_url_$arch" '%s' "$url"
+            printf -v "agy_sha512_$arch" '%s' "$sha512"
+          done
+          if [ "$agy_version_amd64" != "$agy_version_arm64" ]; then
+            echo "::warning::agy versions differ: amd64=$agy_version_amd64 arm64=$agy_version_arm64"
+          fi
+
           {
             echo "cache_buster=$(date +%Y-%m)"
             echo "ai_cache_buster=$(date +%Y-%m-%d)"
             echo "claude_version=$claude_version"
             echo "codex_version=$codex_version"
             echo "pi_versions=${pi_versions% }"
+            echo "agy_version_amd64=$agy_version_amd64"
+            echo "agy_url_amd64=$agy_url_amd64"
+            echo "agy_sha512_amd64=$agy_sha512_amd64"
+            echo "agy_version_arm64=$agy_version_arm64"
+            echo "agy_url_arm64=$agy_url_arm64"
+            echo "agy_sha512_arm64=$agy_sha512_arm64"
           } >> "$GITHUB_OUTPUT"
 
       - name: Show resolved versions
@@ -54,6 +86,7 @@ jobs:
           echo "claude: ${{ steps.resolve.outputs.claude_version }}"
           echo "codex:  ${{ steps.resolve.outputs.codex_version }}"
           echo "pi:     ${{ steps.resolve.outputs.pi_versions }}"
+          echo "agy:    amd64=${{ steps.resolve.outputs.agy_version_amd64 }} arm64=${{ steps.resolve.outputs.agy_version_arm64 }}"
 
   build:
     needs: versions
@@ -97,6 +130,9 @@ jobs:
             CLAUDE_VERSION=${{ needs.versions.outputs.claude_version }}
             CODEX_VERSION=${{ needs.versions.outputs.codex_version }}
             PI_VERSIONS=${{ needs.versions.outputs.pi_versions }}
+            AGY_VERSION=${{ needs.versions.outputs[format('agy_version_{0}', matrix.platform)] }}
+            AGY_URL=${{ needs.versions.outputs[format('agy_url_{0}', matrix.platform)] }}
+            AGY_SHA512=${{ needs.versions.outputs[format('agy_sha512_{0}', matrix.platform)] }}
 
       # sandbox: base + firewall, hardening, entrypoint
       # cache-to only here: mode=max also exports the earlier stages.
@@ -118,6 +154,9 @@ jobs:
             CLAUDE_VERSION=${{ needs.versions.outputs.claude_version }}
             CODEX_VERSION=${{ needs.versions.outputs.codex_version }}
             PI_VERSIONS=${{ needs.versions.outputs.pi_versions }}
+            AGY_VERSION=${{ needs.versions.outputs[format('agy_version_{0}', matrix.platform)] }}
+            AGY_URL=${{ needs.versions.outputs[format('agy_url_{0}', matrix.platform)] }}
+            AGY_SHA512=${{ needs.versions.outputs[format('agy_sha512_{0}', matrix.platform)] }}
 
       # sync-auth: base + credentials installer (see cbox-sync-auth).
       # No cache-to: the sandbox step owns the cache ref (a mode=max
@@ -138,6 +177,9 @@ jobs:
             CLAUDE_VERSION=${{ needs.versions.outputs.claude_version }}
             CODEX_VERSION=${{ needs.versions.outputs.codex_version }}
             PI_VERSIONS=${{ needs.versions.outputs.pi_versions }}
+            AGY_VERSION=${{ needs.versions.outputs[format('agy_version_{0}', matrix.platform)] }}
+            AGY_URL=${{ needs.versions.outputs[format('agy_url_{0}', matrix.platform)] }}
+            AGY_SHA512=${{ needs.versions.outputs[format('agy_sha512_{0}', matrix.platform)] }}
 
   manifest:
     needs: build

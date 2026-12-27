@@ -1,4 +1,5 @@
-# claudebox.sh — shell functions for running Claude Code and Codex in a sandbox
+# claudebox.sh — shell functions for running Claude Code, Codex, pi, and
+# Antigravity CLI in a sandbox
 # Source this file from your shell config, e.g.:
 #   source /path/to/claudebox/claudebox.sh
 
@@ -141,6 +142,15 @@ pibox() {
         set -- pi
     fi
     _claudebox_run pibox .pi/agent "$@"
+}
+
+agybox() {
+    if [[ $# -eq 0 ]]; then
+        # Deliberately unlike cbox/codexbox, a failed update must not block
+        # the session: the image already contains a working pinned version.
+        set -- bash -c 'echo "Updating..." && { agy update || echo "Update failed; using installed version" >&2; } && exec agy --dangerously-skip-permissions'
+    fi
+    _claudebox_run agybox .gemini "$@"
 }
 
 # Run the unsandboxed base image. Options before `--` go to the container

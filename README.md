@@ -30,26 +30,28 @@ Three images are published to ghcr.io nightly:
 
 The Dockerfile builds four stages, alongside two builder stages that
 compile sqlite3 and [`issues`](https://github.com/jvasileff/issues) from
-source and contribute only their binaries, and three agent stages that
+source and contribute only their binaries, and four agent stages that
 each install one AI CLI and contribute only its files:
 
 | Stage | Adds | Published as |
 |-------|------|--------------|
 | `toolchain` | Debian + dev tools, Node (nvm), Java (sdkman), Python (uv), Go, Rust, nix | — |
-| `base` | sqlite3, `issues`, Claude Code, Codex, pi; daily OS security patches; passwordless sudo | `:base` |
+| `base` | sqlite3, `issues`, Claude Code, Codex, pi, Antigravity CLI; daily OS security patches; passwordless sudo | `:base` |
 | `sync-auth` | credentials installer entrypoint, cleared `~/.claude` mount point | `:sync-auth` |
 | `sandbox` | firewall, firewall-only sudoers, SUID strip, entrypoint | `:latest` |
 
 CI resolves the current tool versions (Claude Code latest channel, npm
-registry) and passes them as build args, so layers for unchanged tools
-stay identical night to night and pulls download only what actually
-changed. Resolving to a concrete version is what busts the tool layers —
-passing a channel name would leave the RUN text unchanged and the cached
-layer would never rebuild. Local builds need no build args — the version
-ARGs default to latest.
+registry, and Antigravity CLI release manifests for each architecture) and
+passes them as build args, so layers for unchanged tools stay identical night
+to night and pulls download only what actually changed. Resolving to a
+concrete version is what busts the tool layers — passing a channel name would
+leave the RUN text unchanged and the cached layer would never rebuild. Local
+builds need no build args — the version ARGs default to latest. For Antigravity
+CLI, a local rebuild that should pick up a new release needs explicit
+`AGY_VERSION`/`AGY_URL`/`AGY_SHA512` args or `--no-cache-filter agy_agent`.
 
 Because each AI CLI installs in its own build stage, a release of one
-re-pushes only that tool's layer (~300M), not all three (~850M). This
+re-pushes only that tool's layer (~130-300M), not all four (~1.2G). This
 depends on CI keeping `cache-to ... mode=max`, which preserves the
 agent stages between runs.
 
@@ -67,19 +69,20 @@ docker build -f Dockerfile --target base -t claudebox:base context
 
 ### Shell functions
 
-Source `claudebox.sh` from your shell config to get the `cbox`, `codexbox`, and
-`pibox` functions:
+Source `claudebox.sh` from your shell config to get the `cbox`, `codexbox`,
+`pibox`, and `agybox` functions:
 
 ```bash
 source /path/to/claudebox/claudebox.sh
 ```
 
 Then just `cd` into any project and run `cbox`. To run OpenAI Codex instead,
-use `codexbox`, or `pibox` for [pi](https://github.com/earendil-works/pi).
+use `codexbox`, `pibox` for [pi](https://github.com/earendil-works/pi), or
+`agybox` for Google Antigravity CLI (`agy`).
 
 Each tool gets its own isolated volume — `cbox` mounts `~/.claude`,
-`codexbox` mounts `~/.codex`, and `pibox` mounts `~/.pi/agent`. No tool has
-access to another's state.
+`codexbox` mounts `~/.codex`, `pibox` mounts `~/.pi/agent`, and `agybox` mounts
+`~/.gemini`. No tool has access to another's state.
 
 The functions read `user.name` and `user.email` from your host git config and pass
 them into the container as `GIT_AUTHOR_NAME`, `GIT_COMMITTER_NAME`, etc. Only name
@@ -91,6 +94,33 @@ The volume name is derived from the project's basename and a hash of its real pa
 (symlinks resolved), e.g. `claude-myproject-a3f2b1c4`. Each project gets its own
 isolated Claude auth and memory. To skip the per-project `/login`, copy existing
 credentials in with `cbox-sync-auth` (below).
+
+### Antigravity CLI
+
+`agybox` runs Google Antigravity CLI in the sandbox with its own `~/.gemini`
+project volume. The sandbox has no OS keyring, so the image sets
+`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true` and keeps credentials in a file inside
+that volume. Sign in interactively on first use, or run
+`agybox agy login --no-browser` from the host when a browser is unavailable.
+Each new project volume shows first-run onboarding once: a color scheme picker
+followed by a terms page with data collection unchecked by default. Those
+screens stay in place so each user makes their own consent choice.
+
+The image disables the background self-updater with
+`AGY_CLI_DISABLE_AUTO_UPDATE=true` so image layers stay immutable. When invoked
+with no arguments, `agybox` runs `agy update` first; if the update fails, it
+warns and continues with the installed version. Antigravity's own terminal
+sandbox and `auto` mode may be unavailable inside a container, so the outer
+firewall remains the security boundary, and the default launch skips tool
+approvals like `cbox` and `codexbox`.
+
+Antigravity CLI reads global rules from `~/.gemini/AGENTS.md`, which
+`container-init.sh` links to the image's shared policy file.
+
+For headless use, `agy login --status` exits 1 immediately when signed out
+(from the host, run `agybox agy login --status`). Without credentials, `agy -p`
+prints a sign-in URL, waits about 60 seconds, then exits 1, so scripts should
+check `agy login --status` first.
 
 ### Syncing Claude credentials
 
@@ -200,6 +230,9 @@ re-authenticating.
 Project memory (`.claude/memory-sync/`) persists via the bind-mounted project
 directory and the symlink is recreated automatically on each container start.
 
+`~/.gemini` is not mounted in the devcontainer configurations, so Antigravity
+CLI state does not persist there across rebuilds (same as Codex and pi).
+
 ## GitHub Codespaces
 
 The sandbox can run as a GitHub Codespace using the same devcontainer
@@ -225,7 +258,8 @@ development impractical.
 
    To allow private destinations through (e.g. a local Ollama server), set
    `FIREWALL_ALLOWED_DEST` to a list of `host:port` entries, separated by
-   commas or spaces. `cbox` and `codexbox` forward it from your shell:
+   commas or spaces. `cbox`, `codexbox`, `pibox`, and `agybox` forward it from
+   your shell:
 
    ```bash
    FIREWALL_ALLOWED_DEST="ollama-box:11434, 192.168.1.20:5432" cbox

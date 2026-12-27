@@ -128,14 +128,15 @@ if [ -f "$JAVA_VERSION_FILE" ]; then
     set -u
 fi
 
-# -- Managed policy for codex and pi ----------------------------------
+# -- Managed policy for codex, pi, and Antigravity CLI -----------------
 # Claude Code reads /etc/claude-code/CLAUDE.md straight from the image, but
-# codex reads its global instructions only from $CODEX_HOME/AGENTS.md, and pi
-# only from <agent-dir>/AGENTS.md; neither consults anything under /etc. Link
-# those global instructions files to the baked copy, so the text stays in the
-# image (fresh on every rebuild) and the volumes hold only the links.
+# codex reads its global instructions only from $CODEX_HOME/AGENTS.md, pi
+# only from <agent-dir>/AGENTS.md, and Antigravity CLI from ~/.gemini/AGENTS.md;
+# none consult anything under /etc. Link those global instructions files to
+# the baked copy, so the text stays in the image (fresh on every rebuild) and
+# the volumes hold only the links.
 POLICY=/etc/agents/AGENTS.md
-for AGENTS_LINK in "$HOME/.codex/AGENTS.md" "$HOME/.pi/agent/AGENTS.md"; do
+for AGENTS_LINK in "$HOME/.codex/AGENTS.md" "$HOME/.pi/agent/AGENTS.md" "$HOME/.gemini/AGENTS.md"; do
     if [ -L "$AGENTS_LINK" ]; then
         case "$(readlink "$AGENTS_LINK")" in
             /etc/*) ln -sfn "$POLICY" "$AGENTS_LINK" ;;  # ours: repoint, the baked path may have moved

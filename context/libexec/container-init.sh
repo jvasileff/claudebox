@@ -172,3 +172,26 @@ if mountpoint -q "$HOME/.claude" 2>/dev/null; then
         log_info "memory sync not configured; run claudebox-memory-init to enable"
     fi
 fi
+
+# -- Antigravity CLI config symlink ------------------------------------
+# agy writes plugin-secrets.json and credential-user-scope under
+# ~/.config/antigravity, outside the ~/.gemini volume. Link that
+# directory into the volume instead of setting XDG_CONFIG_HOME (which
+# would also move git, uv, and fish configs for commands agy runs).
+if mountpoint -q "$HOME/.gemini" 2>/dev/null; then
+    AGY_CONFIG_LINK="$HOME/.config/antigravity"
+    AGY_CONFIG_DIR="$HOME/.gemini/.config-antigravity"
+    if [ -L "$AGY_CONFIG_LINK" ]; then
+        if [ "$(readlink "$AGY_CONFIG_LINK")" = "$AGY_CONFIG_DIR" ]; then
+            [ -d "$AGY_CONFIG_DIR" ] || mkdir -m 0700 "$AGY_CONFIG_DIR"
+        else
+            log_warn "$AGY_CONFIG_LINK links elsewhere; leaving it alone"
+        fi
+    elif [ -e "$AGY_CONFIG_LINK" ]; then
+        log_warn "$AGY_CONFIG_LINK exists and is not a symlink; leaving it alone"
+    else
+        mkdir -p "$HOME/.config"
+        [ -d "$AGY_CONFIG_DIR" ] || mkdir -m 0700 "$AGY_CONFIG_DIR"
+        ln -s "$AGY_CONFIG_DIR" "$AGY_CONFIG_LINK"
+    fi
+fi

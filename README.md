@@ -51,9 +51,9 @@ CLI, a local rebuild that should pick up a new release needs explicit
 `AGY_VERSION`/`AGY_URL`/`AGY_SHA512` args or `--no-cache-filter agy_agent`.
 
 Because each AI CLI installs in its own build stage, a release of one
-re-pushes only that tool's layer (~130-300M), not all four (~1.2G). This
-depends on CI keeping `cache-to ... mode=max`, which preserves the
-agent stages between runs.
+re-pushes only that tool's layer, not all four. This depends on CI
+keeping `cache-to ... mode=max`, which preserves the agent stages
+between runs.
 
 ## Usage
 

@@ -32,7 +32,7 @@ _claudebox_userns_args() {
 
 # Per-project volume name: prefix + project basename + hash of its real path.
 _claudebox_vol() {
-    local _prefix=$1 _real _sha
+    local _prefix=$1 _real _sha _base
     # Both tools print SHA-1, so the name doesn't depend on which is found.
     # Never go on without a hash: projects with the same basename would
     # share a volume.
@@ -45,7 +45,11 @@ _claudebox_vol() {
         return 1
     fi
     _real=$(cd -P "$(pwd)" && pwd)
-    echo "${_prefix}-$(basename "$_real")-$(echo -n "$_real" | "$_sha" | cut -c1-8)"
+    # Engines accept only these characters in names. LC_ALL=C keeps the
+    # ranges ASCII. The hash is of the unmodified path, so directories
+    # whose replaced names match still get distinct volumes.
+    _base=$(printf '%s' "$(basename "$_real")" | LC_ALL=C tr -c 'a-zA-Z0-9_.-' '-')
+    echo "${_prefix}-${_base}-$(echo -n "$_real" | "$_sha" | cut -c1-8)"
 }
 
 _claudebox_run() {

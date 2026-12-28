@@ -12,14 +12,36 @@ iptables -t nat -X
 iptables -A INPUT  -i lo -j ACCEPT
 iptables -A OUTPUT -o lo -j ACCEPT
 
-# -- DNS: allow only the container's configured resolver --------------
-DNS_SERVER=$(awk '/^nameserver/ {print $2; exit}' /etc/resolv.conf)
-DNS_SERVER="${DNS_SERVER:-127.0.0.11}"
+# -- DNS: allow only the container's configured resolvers -------------
+# resolv.conf may list several resolvers, including IPv6 entries (which
+# are useless here because IPv6 is blocked below). Allow port 53 to every
+# IPv4 resolver so failover works. Fall back to Docker's embedded resolver
+# only when there are no nameserver lines at all; if there are lines but
+# none is IPv4, fail rather than start with DNS broken.
+DNS_SERVERS=()
+saw_nameserver=0
+while read -r key addr _ || [ -n "${key:-}" ]; do
+    [ "$key" = nameserver ] || continue
+    saw_nameserver=1
+    case $addr in
+        *:*) continue ;;
+    esac
+    [[ $addr =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || continue
+    DNS_SERVERS+=("$addr")
+done < /etc/resolv.conf
+if [ "$saw_nameserver" -eq 0 ]; then
+    DNS_SERVERS=(127.0.0.11)
+elif [ "${#DNS_SERVERS[@]}" -eq 0 ]; then
+    echo "init-firewall: /etc/resolv.conf has no IPv4 nameserver" >&2
+    exit 1
+fi
 
-iptables -A OUTPUT -p udp -d "$DNS_SERVER" --dport 53 -j ACCEPT
-iptables -A OUTPUT -p tcp -d "$DNS_SERVER" --dport 53 -j ACCEPT
-iptables -A INPUT  -p udp -s "$DNS_SERVER" --sport 53 -j ACCEPT
-iptables -A INPUT  -p tcp -s "$DNS_SERVER" --sport 53 -j ACCEPT
+for DNS_SERVER in "${DNS_SERVERS[@]}"; do
+    iptables -A OUTPUT -p udp -d "$DNS_SERVER" --dport 53 -j ACCEPT
+    iptables -A OUTPUT -p tcp -d "$DNS_SERVER" --dport 53 -j ACCEPT
+    iptables -A INPUT  -p udp -s "$DNS_SERVER" --sport 53 -j ACCEPT
+    iptables -A INPUT  -p tcp -s "$DNS_SERVER" --sport 53 -j ACCEPT
+done
 
 # -- Allowed private destinations (user-opted holes) ------------------
 # FIREWALL_ALLOWED_DEST lists HOST:PORT entries separated by commas or

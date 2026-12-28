@@ -32,9 +32,20 @@ _claudebox_userns_args() {
 
 # Per-project volume name: prefix + project basename + hash of its real path.
 _claudebox_vol() {
-    local _prefix=$1 _real
+    local _prefix=$1 _real _sha
+    # Both tools print SHA-1, so the name doesn't depend on which is found.
+    # Never go on without a hash: projects with the same basename would
+    # share a volume.
+    if command -v shasum >/dev/null 2>&1; then
+        _sha=shasum
+    elif command -v sha1sum >/dev/null 2>&1; then
+        _sha=sha1sum
+    else
+        echo "claudebox: shasum or sha1sum is required" >&2
+        return 1
+    fi
     _real=$(cd -P "$(pwd)" && pwd)
-    echo "${_prefix}-$(basename "$_real")-$(echo -n "$_real" | shasum | cut -c1-8)"
+    echo "${_prefix}-$(basename "$_real")-$(echo -n "$_real" | "$_sha" | cut -c1-8)"
 }
 
 _claudebox_run() {
@@ -44,7 +55,7 @@ _claudebox_run() {
     _engine=$(_claudebox_engine) || return 1
     _userns_args=($(_claudebox_userns_args "$_engine"))
     _real=$(cd -P "$(pwd)" && pwd)
-    _vol=$(_claudebox_vol "$_prefix")
+    _vol=$(_claudebox_vol "$_prefix") || return 1
     _git_name=$(git config --global user.name 2>/dev/null || true)
     _git_email=$(git config --global user.email 2>/dev/null || true)
     _tz=$(readlink /etc/localtime 2>/dev/null | sed 's|.*/zoneinfo/||')
@@ -90,7 +101,7 @@ cbox() {
 # where the keychain is unavailable:
 #   cbox-sync-auth --print | ssh worker 'cd ~/proj && cbox-sync-auth -'
 cbox-sync-auth() {
-    local _engine _creds="" _print="" _src=""
+    local _engine _vol _creds="" _print="" _src=""
     local -a _userns_args=()
     while [[ $# -gt 0 ]]; do
         case $1 in
@@ -125,11 +136,12 @@ cbox-sync-auth() {
         return 0
     fi
     _engine=$(_claudebox_engine) || return 1
+    _vol=$(_claudebox_vol claudebox) || return 1
     "$_engine" pull --quiet ghcr.io/jvasileff/claudebox:sync-auth 2>/dev/null || true
     _userns_args=($(_claudebox_userns_args "$_engine"))
     printf '%s' "$_creds" | "$_engine" run -i --rm --network=none \
         "${_userns_args[@]}" \
-        -v "$(_claudebox_vol claudebox):/home/coder/.claude:z" \
+        -v "$_vol:/home/coder/.claude:z" \
         ghcr.io/jvasileff/claudebox:sync-auth
 }
 

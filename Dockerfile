@@ -523,7 +523,8 @@ RUN chown root:root /usr/local/libexec/init-firewall.sh \
 COPY etc/sudoers /etc/sudoers
 RUN rm /etc/sudoers.d/coder \
     && chown root:root /etc/sudoers \
-    && chmod 0440 /etc/sudoers
+    && chmod 0440 /etc/sudoers \
+    && visudo -c
 
 # -- Hardening (build time) -------------------------------------------
 # Strip all SUID/SGID bits from every binary on the system, except sudo.

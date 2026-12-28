@@ -251,8 +251,9 @@ development impractical.
 **Layers**:
 
 1. **iptables firewall** (`container-init.sh`, via sudo): blocks RFC 1918 ranges,
-   link-local, and CGNAT ranges. DNS is allowed only to the container's
-   configured resolver. All public internet traffic is permitted.
+   link-local, CGNAT, multicast, and reserved ranges. DNS is allowed only to
+   the container's configured resolver. All public internet traffic is
+   permitted.
    IPv6 is blocked, and the image configures `/etc/gai.conf` to prefer IPv4
    address selection so clients do not try unreachable AAAA records first.
 

@@ -108,8 +108,11 @@ cbox-sync-auth() {
     elif [[ -n $_src ]]; then
         _creds=$(cat "$_src") || return 1
     else
-        command -v security >/dev/null 2>&1 \
-            && _creds=$(security find-generic-password -s "Claude Code-credentials" -w 2>/dev/null)
+        # || true: a missing keychain item must reach the file fallback
+        # below even if the calling shell has set -e.
+        if command -v security >/dev/null 2>&1; then
+            _creds=$(security find-generic-password -s "Claude Code-credentials" -w 2>/dev/null) || true
+        fi
         [[ -z $_creds && -r "$HOME/.claude/.credentials.json" ]] \
             && _creds=$(cat "$HOME/.claude/.credentials.json")
     fi
@@ -160,10 +163,11 @@ agybox() {
 cboxbase() {
     local _engine
     _engine=$(_claudebox_engine) || return 1
-    local -a opts=()
+    local -a opts=() _userns_args=()
+    _userns_args=($(_claudebox_userns_args "$_engine"))
     while [[ $# -gt 0 && $1 != -- ]]; do opts+=("$1"); shift; done
     [[ $1 == -- ]] && shift
     echo "Pulling latest image..." >&2
     "$_engine" pull --quiet ghcr.io/jvasileff/claudebox:base 2>/dev/null || true
-    "$_engine" run --rm -it "${opts[@]}" ghcr.io/jvasileff/claudebox:base "$@"
+    "$_engine" run --rm -it "${_userns_args[@]}" "${opts[@]}" ghcr.io/jvasileff/claudebox:base "$@"
 }

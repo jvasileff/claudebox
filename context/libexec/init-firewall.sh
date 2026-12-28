@@ -53,6 +53,8 @@ if [ "$(stat -c '%u' "$STATE_DIR")" != 0 ]; then
     exit 1
 fi
 
+# Entries are split on whitespace but must not be glob-expanded.
+set -f
 for ENTRY in ${ALLOWED//,/ }; do
     if ! [[ $ENTRY =~ ^([^:]+):([0-9]+)$ ]] \
         || [ "${BASH_REMATCH[2]}" -lt 1 ] || [ "${BASH_REMATCH[2]}" -gt 65535 ]; then
@@ -69,16 +71,21 @@ for ENTRY in ${ALLOWED//,/ }; do
         iptables -A OUTPUT -p tcp -d "$IP" --dport "$PORT" -j ACCEPT
     done
 done
+set +f
 
 # -- Block all private/local IP ranges --------------------------------
 # This prevents access to: the Docker host, other containers,
 # LAN services, and cloud metadata endpoints (169.254.169.254).
+# Multicast (224/4) and reserved/broadcast (240/4) can reach the local
+# segment too, and have no use on the public internet.
 for RANGE in \
     "10.0.0.0/8" \
     "172.16.0.0/12" \
     "192.168.0.0/16" \
     "169.254.0.0/16" \
     "100.64.0.0/10" \
+    "224.0.0.0/4" \
+    "240.0.0.0/4" \
 ; do
     iptables -A OUTPUT -d "$RANGE" -j REJECT --reject-with icmp-admin-prohibited
 done
@@ -98,6 +105,8 @@ iptables -P OUTPUT DROP
 # sysctl writes are blocked inside containers, so we rely on ip6tables.
 # If ip6tables is unavailable the container must not start (fail-closed).
 # REJECT before DROP so failures are fast rather than timing out.
+# Flush first so a manual re-run does not append duplicate rules.
+ip6tables -F
 ip6tables -A INPUT  -j REJECT
 ip6tables -A OUTPUT -j REJECT
 ip6tables -P INPUT DROP

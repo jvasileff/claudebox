@@ -15,6 +15,7 @@ startup, and refreshes an expired access token from the refresh token.
 import json
 import os
 import sys
+import tempfile
 
 DEST_DIR = os.path.expanduser("~/.claude")
 DEST = os.path.join(DEST_DIR, ".credentials.json")
@@ -50,12 +51,16 @@ def main():
     replacing = os.path.exists(DEST)
     # Write the input byte-for-byte (no re-serialization), 0600 from the
     # first byte, and rename into place so a concurrent reader never sees
-    # a partial file.
-    tmp = DEST + ".tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(raw)
-    os.replace(tmp, DEST)
+    # a partial file. mkstemp always creates a new file, so a symlink or
+    # loose-mode file already in the volume is never written through.
+    fd, tmp = tempfile.mkstemp(dir=DEST_DIR, prefix=".credentials.json.")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(raw)
+        os.replace(tmp, DEST)
+    except BaseException:
+        os.unlink(tmp)
+        raise
     print("credentials %s" % ("replaced" if replacing else "installed"))
 
 

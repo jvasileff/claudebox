@@ -211,8 +211,9 @@ claude --dangerously-skip-permissions
 
 **Dev Container mode weakens the sandbox's isolation guarantees.**
 
-In standalone `docker run` mode, the only channel out of the container is the
-network (which is firewalled). In Dev Container mode, VS Code injects Unix
+In standalone `docker run` mode, the only channels out of the container are the
+network (which is firewalled) and the project directory (see
+[What this does NOT protect against](#what-this-does-not-protect-against)). In Dev Container mode, VS Code injects Unix
 sockets and environment variables into the container to enable remote
 development features (`VSCODE_IPC_HOOK_CLI`, git credential helpers, extension
 host sockets). A process inside the container that discovers these sockets can
@@ -323,5 +324,12 @@ printed and the image default is used.
 - Claude sending data through the Anthropic API (it always does — that's
   how it works)
 - Prompt injection via content Claude fetches from the public internet
+- Files in the project that the host later runs. The project directory,
+  including `.git`, is mounted read-write, so a process in the sandbox can
+  plant a git hook, a `.git/config` setting that runs a command (such as
+  `core.fsmonitor`), an editor task, or a build script. Running git, an editor,
+  or a build in that project on the host then executes it as your user, outside
+  the firewall. Review changes first, and note that `git diff` does not show
+  changes inside `.git`
 - Kernel exploits (containers share the host kernel; use a VM for stronger
   isolation)

@@ -508,7 +508,9 @@ USER root
 # default git config is installed.
 RUN rm -rf /home/coder/.claude /home/coder/.gemini /home/coder/.gitconfig \
     && mkdir -p /home/coder/.claude /home/coder/.codex /home/coder/.gemini \
-    && chown coder:coder /home/coder/.claude /home/coder/.codex /home/coder/.gemini
+        /home/coder/.pi/agent \
+    && chown coder:coder /home/coder/.claude /home/coder/.codex /home/coder/.gemini \
+        /home/coder/.pi /home/coder/.pi/agent
 
 # -- Firewall script (must be in place before sudoers references it) --
 COPY libexec/init-firewall.sh /usr/local/libexec/init-firewall.sh

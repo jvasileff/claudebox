@@ -21,10 +21,10 @@ ip6tables -A INPUT  -j REJECT
 ip6tables -A OUTPUT -j REJECT
 
 # -- Flush any existing rules -----------------------------------------
+# Filter table only. Leave nat alone: Docker's embedded resolver
+# (127.0.0.11, on user-defined networks) depends on its rules there.
 iptables -F
 iptables -X
-iptables -t nat -F
-iptables -t nat -X
 
 # -- Loopback ---------------------------------------------------------
 iptables -A INPUT  -i lo -j ACCEPT

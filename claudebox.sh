@@ -54,18 +54,27 @@ _claudebox_vol() {
 
 _claudebox_run() {
     local _prefix=$1 _state_dir=$2; shift 2
-    local _real _vol _git_name _git_email _tz _engine
+    local _real _vol _tz _engine
+    local _git_name _git_email _git_author_name _git_author_email _git_committer_name _git_committer_email
     local -a _env_args=() _userns_args=()
     _engine=$(_claudebox_engine) || return 1
     _userns_args=($(_claudebox_userns_args "$_engine"))
     _real=$(cd -P "$(pwd)" && pwd)
     _vol=$(_claudebox_vol "$_prefix") || return 1
-    _git_name=$(git config --global user.name 2>/dev/null || true)
-    _git_email=$(git config --global user.email 2>/dev/null || true)
+    _git_name=$(git -C "$_real" config --global --includes user.name 2>/dev/null || true)
+    _git_email=$(git -C "$_real" config --global --includes user.email 2>/dev/null || true)
+    _git_author_name=$(git -C "$_real" config --global --includes author.name 2>/dev/null || true)
+    _git_author_email=$(git -C "$_real" config --global --includes author.email 2>/dev/null || true)
+    _git_committer_name=$(git -C "$_real" config --global --includes committer.name 2>/dev/null || true)
+    _git_committer_email=$(git -C "$_real" config --global --includes committer.email 2>/dev/null || true)
+    : "${_git_author_name:=$_git_name}" "${_git_author_email:=$_git_email}"
+    : "${_git_committer_name:=$_git_name}" "${_git_committer_email:=$_git_email}"
     _tz=$(readlink /etc/localtime 2>/dev/null | sed 's|.*/zoneinfo/||')
-    [[ -n "$_git_name" ]]  && _env_args+=(-e "GIT_AUTHOR_NAME=$_git_name"  -e "GIT_COMMITTER_NAME=$_git_name")
-    [[ -n "$_git_email" ]] && _env_args+=(-e "GIT_AUTHOR_EMAIL=$_git_email" -e "GIT_COMMITTER_EMAIL=$_git_email")
-    [[ -n "$_tz" ]]        && _env_args+=(-e "TZ=$_tz")
+    [[ -n "$_git_author_name" ]]     && _env_args+=(-e "AIBOX_GIT_AUTHOR_NAME=$_git_author_name")
+    [[ -n "$_git_author_email" ]]    && _env_args+=(-e "AIBOX_GIT_AUTHOR_EMAIL=$_git_author_email")
+    [[ -n "$_git_committer_name" ]]  && _env_args+=(-e "AIBOX_GIT_COMMITTER_NAME=$_git_committer_name")
+    [[ -n "$_git_committer_email" ]] && _env_args+=(-e "AIBOX_GIT_COMMITTER_EMAIL=$_git_committer_email")
+    [[ -n "$_tz" ]]                  && _env_args+=(-e "TZ=$_tz")
     # Firewall holes (HOST:PORT list, comma or space separated) — see README.
     [[ -n "${FIREWALL_ALLOWED_DEST:-}" ]] \
         && _env_args+=(-e "FIREWALL_ALLOWED_DEST=$FIREWALL_ALLOWED_DEST")

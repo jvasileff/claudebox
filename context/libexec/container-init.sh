@@ -63,6 +63,46 @@ while IFS= read -r -d '' src; do
     [ "$rel" = ".claude/settings.json" ] && seeded_settings=1
 done < <(find /etc/skel -type f -print0)
 
+# -- Seed git identity into ~/.gitconfig ------------------------------
+# claudebox.sh passes host git identity in AIBOX_GIT_* carrier variables
+# (falling back to GIT_AUTHOR_* / GIT_COMMITTER_* for older launch scripts),
+# and entrypoint.sh unsets all eight before starting the session. Populate
+# ~/.gitconfig so `git config user.name` and `git config user.email` succeed
+# (agents check them and balk or guess `--author` when they exit 1) while
+# letting repo-local .git/config override global defaults. Write committer.*
+# only when it differs from author: in git, a global author.* or committer.*
+# key outranks repo-local user.*. Run git from $HOME so a malformed
+# /workspaces/project/.git/config cannot abort container startup. Skip under
+# DEVCONTAINER, where VS Code injects the host .gitconfig.
+_seed_gitconfig() {
+    env -u GIT_DIR -u GIT_WORK_TREE git -C "$HOME" config --file "$HOME/.gitconfig" "$@"
+}
+if [ -z "${DEVCONTAINER:-}" ]; then
+    git_author_name=${AIBOX_GIT_AUTHOR_NAME:-${GIT_AUTHOR_NAME:-}}
+    git_author_email=${AIBOX_GIT_AUTHOR_EMAIL:-${GIT_AUTHOR_EMAIL:-}}
+    git_committer_name=${AIBOX_GIT_COMMITTER_NAME:-${GIT_COMMITTER_NAME:-}}
+    git_committer_email=${AIBOX_GIT_COMMITTER_EMAIL:-${GIT_COMMITTER_EMAIL:-}}
+    git_user_name=${git_author_name:-$git_committer_name}
+    git_user_email=${git_author_email:-$git_committer_email}
+
+    if [ -n "$git_user_name" ] && ! _seed_gitconfig --get user.name >/dev/null 2>&1; then
+        _seed_gitconfig user.name "$git_user_name"
+    fi
+    if [ -n "$git_user_email" ] && ! _seed_gitconfig --get user.email >/dev/null 2>&1; then
+        _seed_gitconfig user.email "$git_user_email"
+    fi
+    if [ -n "$git_author_name" ] && [ -n "$git_committer_name" ] \
+            && [ "$git_author_name" != "$git_committer_name" ] \
+            && ! _seed_gitconfig --get committer.name >/dev/null 2>&1; then
+        _seed_gitconfig committer.name "$git_committer_name"
+    fi
+    if [ -n "$git_author_email" ] && [ -n "$git_committer_email" ] \
+            && [ "$git_author_email" != "$git_committer_email" ] \
+            && ! _seed_gitconfig --get committer.email >/dev/null 2>&1; then
+        _seed_gitconfig committer.email "$git_committer_email"
+    fi
+fi
+
 # -- Reconcile settings.json with updated skel defaults ---------------
 # The seed loop only fills MISSING files, so an existing volume never picks up
 # changed or added skel defaults. Three-way merge the live file against the

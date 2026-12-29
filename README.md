@@ -84,10 +84,10 @@ Each tool gets its own isolated volume — `cbox` mounts `~/.claude`,
 `codexbox` mounts `~/.codex`, `pibox` mounts `~/.pi/agent`, and `agybox` mounts
 `~/.gemini`. No tool has access to another's state.
 
-The functions read `user.name` and `user.email` from your host git config and pass
-them into the container as `GIT_AUTHOR_NAME`, `GIT_COMMITTER_NAME`, etc. Only name
-and email are passed — no credentials, signing keys, or helpers. The host timezone
-is also passed via `TZ`, and `FIREWALL_ALLOWED_DEST` is forwarded when set (see
+The functions read `user.name` and `user.email` from your host git config and
+configure `~/.gitconfig` inside the container. Only name and email are passed —
+no credentials, signing keys, or helpers. The host timezone is also passed via
+`TZ`, and `FIREWALL_ALLOWED_DEST` is forwarded when set (see
 [Security model](#security-model)).
 
 The volume name is derived from the project's basename and a hash of its real path

@@ -1,8 +1,26 @@
 #!/bin/bash
 set -euo pipefail
 
-# -- Flush any existing rules before changing default policies --------
-# Flushing first ensures no existing rules interfere mid-setup.
+# -- Default policies -------------------------------------------------
+# Set these before anything else, so that a failure further down leaves
+# traffic blocked. A dev container keeps running when this script fails.
+iptables -P INPUT DROP
+iptables -P FORWARD DROP
+iptables -P OUTPUT DROP
+
+# -- Block IPv6 -------------------------------------------------------
+# sysctl writes are blocked inside containers, so we rely on ip6tables.
+# If ip6tables is unavailable the container must not start (fail-closed).
+# The REJECT rules make failures fast rather than timing out.
+# Flush first so a manual re-run does not append duplicate rules.
+ip6tables -P INPUT DROP
+ip6tables -P FORWARD DROP
+ip6tables -P OUTPUT DROP
+ip6tables -F
+ip6tables -A INPUT  -j REJECT
+ip6tables -A OUTPUT -j REJECT
+
+# -- Flush any existing rules -----------------------------------------
 iptables -F
 iptables -X
 iptables -t nat -F
@@ -117,20 +135,3 @@ iptables -A OUTPUT -j ACCEPT
 
 # -- Allow established/related inbound --------------------------------
 iptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT
-
-# -- Default policies -------------------------------------------------
-iptables -P INPUT DROP
-iptables -P FORWARD DROP
-iptables -P OUTPUT DROP
-
-# -- Block IPv6 -------------------------------------------------------
-# sysctl writes are blocked inside containers, so we rely on ip6tables.
-# If ip6tables is unavailable the container must not start (fail-closed).
-# REJECT before DROP so failures are fast rather than timing out.
-# Flush first so a manual re-run does not append duplicate rules.
-ip6tables -F
-ip6tables -A INPUT  -j REJECT
-ip6tables -A OUTPUT -j REJECT
-ip6tables -P INPUT DROP
-ip6tables -P FORWARD DROP
-ip6tables -P OUTPUT DROP

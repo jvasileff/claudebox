@@ -117,13 +117,17 @@ set +f
 # This prevents access to: the Docker host, other containers,
 # LAN services, and cloud metadata endpoints (169.254.169.254).
 # Multicast (224/4) and reserved/broadcast (240/4) can reach the local
-# segment too, and have no use on the public internet.
+# segment too, and have no use on the public internet. Some engines put
+# the host or VM in "this network" (0/8) or benchmarking (198.18/15)
+# space, for example OrbStack.
 for RANGE in \
+    "0.0.0.0/8" \
     "10.0.0.0/8" \
     "172.16.0.0/12" \
     "192.168.0.0/16" \
     "169.254.0.0/16" \
     "100.64.0.0/10" \
+    "198.18.0.0/15" \
     "224.0.0.0/4" \
     "240.0.0.0/4" \
 ; do

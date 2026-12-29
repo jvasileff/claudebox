@@ -1,21 +1,62 @@
 #!/bin/bash
 set -euo pipefail
 
+# Ignore terminal signals (sudo runs with use_pty) so a caller cannot
+# interrupt setup partway through, and create state files mode 0600.
+trap '' INT TERM HUP QUIT
+umask 077
+
 # -- Default policies -------------------------------------------------
-# Set these before anything else, so that a failure further down leaves
-# traffic blocked. A dev container keeps running when this script fails.
+# Set these before anything else: a no-op if already DROP, and ensures a
+# failure anywhere below leaves traffic blocked in a surviving dev container.
 iptables -P INPUT DROP
 iptables -P FORWARD DROP
 iptables -P OUTPUT DROP
+ip6tables -P INPUT DROP
+ip6tables -P FORWARD DROP
+ip6tables -P OUTPUT DROP
+
+# -- One-shot latch and saved allow-list ------------------------------
+# Run at most once per network namespace, under a lock so concurrent sudo
+# calls cannot race rule setup. /run lives on the overlay rootfs (not
+# tmpfs) and is owned by root, so coder cannot pre-create /run/claudebox.
+# Stopping and reopening a dev container (`docker stop` / `start`) keeps
+# /run on disk while creating a fresh network namespace, which runs once
+# using the FIREWALL_ALLOWED_DEST list recorded when the container was
+# first created. Record both files before anything below can fail.
+STATE_DIR=/run/claudebox
+mkdir -p "$STATE_DIR"
+if [ -L "$STATE_DIR" ] || [ "$(stat -c '%u:%a' "$STATE_DIR")" != "0:700" ]; then
+    echo "init-firewall: $STATE_DIR must be a 0700 directory owned by root" >&2
+    exit 1
+fi
+
+exec 9> "$STATE_DIR/lock"
+flock -x 9
+
+NETNS=$(readlink /proc/self/ns/net)
+NETNS_FILE=$STATE_DIR/netns
+if [ -e "$NETNS_FILE" ] && [ "$(cat "$NETNS_FILE")" = "$NETNS" ]; then
+    echo "init-firewall: firewall is already initialized" >&2
+    exit 1
+fi
+printf '%s\n' "$NETNS" > "$NETNS_FILE"
+
+STATE_FILE=$STATE_DIR/firewall-allowed-dest
+if [ -e "$STATE_FILE" ]; then
+    ALLOWED=$(cat "$STATE_FILE")
+    if [ "${FIREWALL_ALLOWED_DEST-$ALLOWED}" != "$ALLOWED" ]; then
+        echo "init-firewall: ignoring FIREWALL_ALLOWED_DEST; the list saved at first run applies" >&2
+    fi
+else
+    ALLOWED=${FIREWALL_ALLOWED_DEST:-}
+    printf '%s\n' "$ALLOWED" > "$STATE_FILE"
+fi
 
 # -- Block IPv6 -------------------------------------------------------
 # sysctl writes are blocked inside containers, so we rely on ip6tables.
 # If ip6tables is unavailable the container must not start (fail-closed).
 # The REJECT rules make failures fast rather than timing out.
-# Flush first so a manual re-run does not append duplicate rules.
-ip6tables -P INPUT DROP
-ip6tables -P FORWARD DROP
-ip6tables -P OUTPUT DROP
 ip6tables -F
 ip6tables -A INPUT  -j REJECT
 ip6tables -A OUTPUT -j REJECT
@@ -32,7 +73,7 @@ iptables -A OUTPUT -o lo -j ACCEPT
 
 # -- DNS: allow only the container's configured resolvers -------------
 # resolv.conf may list several resolvers, including IPv6 entries (which
-# are useless here because IPv6 is blocked below). Allow port 53 to every
+# are useless here because IPv6 is blocked above). Allow port 53 to every
 # IPv4 resolver so failover works. Fall back to Docker's embedded resolver
 # only when there are no nameserver lines at all; if there are lines but
 # none is IPv4, fail rather than start with DNS broken.
@@ -64,36 +105,11 @@ done
 # -- Allowed private destinations (user-opted holes) ------------------
 # FIREWALL_ALLOWED_DEST lists HOST:PORT entries separated by commas or
 # whitespace, e.g. "ollama-box:11434, 192.168.1.20:5432". Each host is
-# resolved to its IPv4 addresses (IPv6 is blocked below) and a TCP
+# resolved to its IPv4 addresses (IPv6 is blocked above) and a TCP
 # ACCEPT rule per address is added ahead of the private-range block.
 # A malformed or unresolvable entry aborts the script, so the container
 # fails to start rather than silently running without the hole asked
-# for.
-#
-# The list is honored only on the first run, when it is saved to a
-# root-only file; later runs (a manual `sudo init-firewall.sh`) re-apply
-# the saved list and ignore the environment. sudo passes the variable
-# through (env_keep in /etc/sudoers) so the container engine can set it,
-# and without this step anything running as coder could reuse that
-# channel to open the firewall to whatever it liked. /run is writable
-# only by root, so coder cannot plant the file first.
-STATE_DIR=/run/claudebox
-STATE_FILE=$STATE_DIR/firewall-allowed-dest
-if [ -e "$STATE_FILE" ]; then
-    ALLOWED=$(cat "$STATE_FILE")
-    if [ "${FIREWALL_ALLOWED_DEST-$ALLOWED}" != "$ALLOWED" ]; then
-        echo "init-firewall: ignoring FIREWALL_ALLOWED_DEST; the list saved at first run applies" >&2
-    fi
-else
-    ALLOWED=${FIREWALL_ALLOWED_DEST:-}
-    (umask 077 && mkdir -p "$STATE_DIR" && printf '%s\n' "$ALLOWED" > "$STATE_FILE")
-fi
-if [ "$(stat -c '%u' "$STATE_DIR")" != 0 ]; then
-    echo "init-firewall: $STATE_DIR is not owned by root; refusing to continue" >&2
-    exit 1
-fi
-
-# Entries are split on whitespace but must not be glob-expanded.
+# for. Entries are split on whitespace but must not be glob-expanded.
 set -f
 for ENTRY in ${ALLOWED//,/ }; do
     if ! [[ $ENTRY =~ ^([^:]+):([0-9]+)$ ]] \

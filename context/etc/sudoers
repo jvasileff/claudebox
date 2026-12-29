@@ -12,9 +12,9 @@ Defaults    secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin
 Defaults    use_pty
 
 # The firewall's allow-list arrives from the container engine as an
-# environment variable. init-firewall.sh honors it only on its first run,
-# so passing it through does not let coder re-run the script with a list
-# of its own.
+# environment variable. init-firewall.sh records it on the container's
+# first run and refuses to run more than once per container start, so
+# passing it through does not let coder open holes of its own.
 Defaults    env_keep += "FIREWALL_ALLOWED_DEST"
 
 # Cmnd alias specification

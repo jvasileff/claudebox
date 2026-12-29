@@ -8,8 +8,8 @@ Minimal Docker sandbox for running Claude Code with network isolation.
   cloud metadata endpoints) at the network level
 - Allows all public internet access (Anthropic API, package registries,
   GitHub, etc.)
-- Runs Claude Code as an unprivileged user; sudo is available only to
-  run the firewall setup script
+- Runs Claude Code as an unprivileged user; sudo is used only at startup
+  to run the firewall setup script
 - If the firewall fails to initialize, the container refuses to start
 
 ## Images
@@ -280,14 +280,19 @@ development impractical.
    the hole. These are explicit, user-opted holes — anything reachable at
    those host:ports is reachable from inside the sandbox.
 
-   The list is fixed at container start: `init-firewall.sh` saves it to a
-   root-only file on its first run and ignores the environment thereafter,
-   so a process inside the sandbox cannot re-run the script (which sudo
-   permits) with a list of its own.
+   `init-firewall.sh` runs at most once per network namespace (under an
+   exclusive lock in `/run/claudebox`, keyed to `/proc/self/ns/net`) and saves
+   `FIREWALL_ALLOWED_DEST` to a root-only file before anything can fail.
+   Reopening a stopped Dev Container (`docker stop` / `docker start`)
+   initializes its fresh network namespace once with that saved list, while any
+   second invocation during a running session is rejected.
 
 2. **Privilege isolation** (build time + runtime): all SUID/SGID bits stripped
-   except sudo; sudo is configured to allow only `/usr/local/libexec/init-firewall.sh`
-   as root — no other privilege escalation path exists.
+   except sudo, which is configured to allow only
+   `/usr/local/libexec/init-firewall.sh` as root. In standalone mode,
+   `entrypoint.sh` clears ambient/inheritable capabilities and sets
+   `no_new_privs` (`PR_SET_NO_NEW_PRIVS`) after initialization, so the kernel
+   blocks `sudo` from elevating to root for the rest of the session.
 
 3. **Docker runtime flags**: all capabilities dropped except NET_ADMIN/NET_RAW,
    which are needed only for the firewall setup.

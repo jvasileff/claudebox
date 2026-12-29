@@ -10,8 +10,9 @@ attempting.
   permanent: git is the project's only undo, and the state directory has none.
   Everything else, including `/tmp` and the rest of `$HOME`, is discarded when
   the container exits.
-- `sudo` is denied apart from one firewall script, so system package installs
-  are unavailable. Nix is available unprivileged for one-off tools; what it
+- `sudo` is unavailable during a session (its only grant initializes the
+  firewall once at container start), so system package installs are
+  unavailable. Nix is available unprivileged for one-off tools; what it
   installs does not persist.
 - Language toolchains and their version managers are already installed, sdkman
   and uv among them. Look for what a project needs, and which versions are on

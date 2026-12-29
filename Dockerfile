@@ -527,13 +527,32 @@ RUN rm /etc/sudoers.d/coder \
     && visudo -c
 
 # -- Hardening (build time) -------------------------------------------
-# Strip all SUID/SGID bits from every binary on the system, except sudo.
-# sudo retains its SUID bit so coder can escalate only to run the
+# Strip all SUID/SGID bits from every regular file on the system, except
+# sudo. sudo retains its SUID bit so coder can escalate only to run the
 # firewall script (governed by the tightly-scoped sudoers config above).
 # Must run after the daily apt upgrade in the base stage: upgraded
-# packages reinstall their SUID bits.
-RUN find / -xdev -perm /6000 -type f ! -path /usr/bin/sudo \
-        -exec chmod a-s {} + 2>/dev/null; true
+# packages reinstall their SUID bits. Verify immediately after stripping
+# so a partial strip or a find error fails the build instead of silently
+# producing an image with another privileged binary.
+RUN set -eu; \
+    if ! find / -xdev -perm /6000 -type f ! -path /usr/bin/sudo \
+            -exec chmod a-s {} +; then \
+        echo "Failed to strip SUID/SGID bits" >&2; \
+        exit 1; \
+    fi; \
+    unexpected=$(find / -xdev -perm /6000 -type f ! -path /usr/bin/sudo) \
+        || { echo "Failed to verify SUID/SGID bits" >&2; exit 1; }; \
+    if [ -n "$unexpected" ]; then \
+        echo "Unexpected SUID/SGID files after strip:" >&2; \
+        printf '%s\n' "$unexpected" >&2; \
+        exit 1; \
+    fi; \
+    sudo_perm=$(find /usr/bin/sudo -type f -perm -4000) \
+        || { echo "Failed to check /usr/bin/sudo" >&2; exit 1; }; \
+    if [ "$sudo_perm" != /usr/bin/sudo ]; then \
+        echo "/usr/bin/sudo lost its SUID bit" >&2; \
+        exit 1; \
+    fi
 
 # -- Entrypoint and container init ------------------------------------
 COPY libexec/container-init.sh /usr/local/libexec/container-init.sh

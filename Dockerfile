@@ -177,7 +177,8 @@ RUN chown -R coder:coder /nix
 # -- Shell environment (nvm, sdkman) for all shell types --------------
 # BASH_ENV is sourced by bash for every non-interactive script.
 # .zshenv is sourced by zsh for every invocation (interactive or not).
-# The guard variable in dot.shell_env prevents double-init.
+# The guard variable in dot.shell_env prevents double-init; shells that
+# inherit it get nvm and sdk stubs that load the real functions on use.
 COPY --chown=coder:coder home/dot.shell_env /home/coder/.shell_env
 COPY --chown=coder:coder home/dot.zshenv /home/coder/.zshenv
 RUN cat >> /home/coder/.bashrc <<'EOF'

@@ -1,4 +1,24 @@
-[ -n "${SHELL_ENV_LOADED:-}" ] && return
+# The guard is exported, so child shells inherit it along with PATH and the
+# other variables and skip the setup below. Repeating it would slow every
+# script, reorder PATH, and undo a parent's `nvm use` or `sdk use`. Functions
+# are not inherited, though, so define stubs that load the real ones on use.
+if [ -n "${SHELL_ENV_LOADED:-}" ]; then
+    if ! command -v nvm >/dev/null 2>&1 && [ -s "${NVM_DIR:-}/nvm.sh" ]; then
+        nvm() {
+            unset -f nvm
+            . "$NVM_DIR/nvm.sh" --no-use
+            nvm "$@"
+        }
+    fi
+    if ! command -v sdk >/dev/null 2>&1 && [ -s "${SDKMAN_DIR:-}/bin/sdkman-init.sh" ]; then
+        sdk() {
+            unset -f sdk
+            . "$SDKMAN_DIR/bin/sdkman-init.sh"
+            sdk "$@"
+        }
+    fi
+    return
+fi
 export SHELL_ENV_LOADED=1
 
 export PATH="$HOME/.cargo/bin:$HOME/.local/bin:/usr/local/go/bin:$HOME/.nix-profile/bin:$PATH"

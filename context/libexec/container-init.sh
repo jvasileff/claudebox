@@ -118,14 +118,17 @@ fi
 JAVA_VERSION_FILE="/workspaces/project/.java-version"
 if [ -f "$JAVA_VERSION_FILE" ]; then
     JAVA_MAJOR=$(tr -d '[:space:]' < "$JAVA_VERSION_FILE")
-    set +u
-    BEST=$(sdk list java | grep '| installed' | grep -oE "[0-9]+\.[0-9]+\.[0-9]+-[a-z]+" | grep "^${JAVA_MAJOR}\." | sort -V | tail -1 || true)
+    # Read the installed versions from disk rather than parsing `sdk list`,
+    # whose output format changes and which needs the network. Repointing
+    # "current" is what `sdk default` does; JAVA_HOME and PATH go through it.
+    JAVA_DIR="$HOME/.sdkman/candidates/java"
+    BEST=$(find "$JAVA_DIR" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' \
+        | awk -v prefix="$JAVA_MAJOR." 'index($0, prefix) == 1' | sort -V | tail -1)
     if [ -n "$BEST" ]; then
-        sdk default java "$BEST" > /dev/null
+        ln -sfn "$BEST" "$JAVA_DIR/current"
     else
         log_warn "Java $JAVA_MAJOR requested in .java-version but not installed; using image default"
     fi
-    set -u
 fi
 
 # -- Managed policy for codex, pi, and Antigravity CLI -----------------

@@ -2,8 +2,11 @@
 set -euo pipefail
 
 # -- This script runs as coder ----------------------------------------
-# If any step fails, the container dies - there is no state where
-# Claude Code runs without a working firewall.
+# Under the image entrypoint, if any step fails, the container dies -
+# there is no state where Claude Code runs without a working firewall.
+#
+# Exception: a dev container runs this from postStartCommand instead, and
+# keeps running if it fails.
 #
 # Exception: in Codespaces, the firewall is skipped entirely because the
 # standard ruleset blocks Codespaces' internal communication, causing

@@ -191,8 +191,15 @@ The container starts as the `coder` user. `postStartCommand` runs
 `container-init.sh`, which calls `sudo init-firewall.sh` to set up the
 firewall, selects the Java version, and sets up the memory sync symlink.
 VS Code waits for `postStartCommand` to complete before opening a terminal
-(`waitFor: postStartCommand`), so the firewall is always up before Claude
+(`waitFor: postStartCommand`), so the firewall is normally up before Claude
 Code can be run.
+
+Unlike standalone mode, the container keeps running if `container-init.sh`
+fails: VS Code reports the error but still lets you open a terminal. The
+firewall script blocks all traffic before it does anything else, so most
+failures leave the container without network access, but a failure to run
+the script or `iptables` at all leaves the network unrestricted. If
+`postStartCommand` reports an error, do not run Claude Code until it is fixed.
 
 Run Claude Code from the VS Code terminal:
 
@@ -287,10 +294,15 @@ development impractical.
 4. **Unprivileged by default**: the container runs as the `coder` user from the
    start (`USER coder` in the Dockerfile). No root process ever runs Claude Code.
 
-If the firewall script fails, the container exits — there is no state
-where Claude Code runs without network isolation. (Exception: in GitHub
-Codespaces, where iptables rules would block internal communication, the
-firewall is skipped — see [GitHub Codespaces](#github-codespaces) above.)
+In standalone mode, if the firewall script fails, the container exits — there
+is no state where Claude Code runs without network isolation. There are two
+exceptions outside standalone mode:
+
+- A Dev Container keeps running after a failure — see
+  [How it works](#how-it-works) above.
+- In GitHub Codespaces, where iptables rules would block internal
+  communication, the firewall is skipped — see
+  [GitHub Codespaces](#github-codespaces) above.
 
 ## Java version
 

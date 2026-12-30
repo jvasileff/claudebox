@@ -170,6 +170,7 @@ else on the first real run.
 | `--cap-add=NET_ADMIN,NET_RAW` | Required for iptables firewall setup, used once at startup via sudo |
 | `--cap-add=SETUID,SETGID` | Required for sudo to set up the target process's UID/GID when running the firewall script |
 | `--cap-add=AUDIT_WRITE` | Required for sudo to log to the kernel audit subsystem |
+| `--sysctl="net.ipv4.ping_group_range=1000 1000"` | Allow unprivileged ICMP echo (`ping`) sockets for `coder` (GID 1000) without SUID or session capabilities |
 | `-v "$(pwd):..."` | Mount your project into the container |
 
 ## VS Code Dev Container
@@ -266,19 +267,21 @@ development impractical.
    address selection so clients do not try unreachable AAAA records first.
 
    To allow private destinations through (e.g. a local Ollama server), set
-   `FIREWALL_ALLOWED_DEST` to a list of `host:port` entries, separated by
+   `FIREWALL_ALLOWED_DEST` to a list of `host[:port]` entries, separated by
    commas or spaces. `cbox`, `codexbox`, `pibox`, and `agybox` forward it from
    your shell:
 
    ```bash
-   FIREWALL_ALLOWED_DEST="ollama-box:11434, 192.168.1.20:5432" cbox
+   FIREWALL_ALLOWED_DEST="ollama-box:11434, 192.168.1.20:5432, 192.168.1.1" cbox
    ```
 
-   Each host is resolved (IPv4 only) at firewall setup and a TCP ACCEPT
-   rule per address is added before the private-IP block. A malformed or
-   unresolvable entry aborts startup rather than silently running without
-   the hole. These are explicit, user-opted holes — anything reachable at
-   those host:ports is reachable from inside the sandbox.
+   Each host is resolved (IPv4 only) at firewall setup and ACCEPT rules per
+   address are added before the private-IP block: `host:port` allows TCP and
+   UDP on that port plus ICMP ping (`echo-request`), while `host` without a
+   port allows ICMP ping only. A malformed or unresolvable entry aborts startup
+   rather than silently running without the hole. These are explicit,
+   user-opted holes — anything permitted by those entries is reachable from
+   inside the sandbox.
 
    `init-firewall.sh` runs at most once per network namespace (under an
    exclusive lock in `/run/claudebox`, keyed to `/proc/self/ns/net`) and saves

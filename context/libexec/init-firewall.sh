@@ -103,28 +103,37 @@ for DNS_SERVER in "${DNS_SERVERS[@]}"; do
 done
 
 # -- Allowed private destinations (user-opted holes) ------------------
-# FIREWALL_ALLOWED_DEST lists HOST:PORT entries separated by commas or
-# whitespace, e.g. "ollama-box:11434, 192.168.1.20:5432". Each host is
-# resolved to its IPv4 addresses (IPv6 is blocked above) and a TCP
-# ACCEPT rule per address is added ahead of the private-range block.
+# FIREWALL_ALLOWED_DEST lists HOST[:PORT] entries separated by commas
+# or whitespace, e.g. "ollama-box:11434, 192.168.1.20:5432, 10.0.0.1".
+# Each host is resolved to its IPv4 addresses (IPv6 is blocked above)
+# and ACCEPT rules per address are added ahead of the private-range
+# block: ICMP echo-request for every entry, plus TCP and UDP on PORT
+# when a port is given (replies return via ESTABLISHED,RELATED below).
 # A malformed or unresolvable entry aborts the script, so the container
 # fails to start rather than silently running without the hole asked
 # for. Entries are split on whitespace but must not be glob-expanded.
 set -f
 for ENTRY in ${ALLOWED//,/ }; do
-    if ! [[ $ENTRY =~ ^([^:]+):([0-9]+)$ ]] \
-        || [ "${BASH_REMATCH[2]}" -lt 1 ] || [ "${BASH_REMATCH[2]}" -gt 65535 ]; then
-        echo "init-firewall: bad FIREWALL_ALLOWED_DEST entry '$ENTRY' (want HOST:PORT)" >&2
+    if [[ $ENTRY =~ ^([^:/-][^:/]*):([0-9]{1,5})$ ]] \
+        && [ "${BASH_REMATCH[2]}" -ge 1 ] && [ "${BASH_REMATCH[2]}" -le 65535 ]; then
+        HOST=${BASH_REMATCH[1]} PORT=${BASH_REMATCH[2]}
+    elif [[ $ENTRY =~ ^[^:/-][^:/]*$ ]]; then
+        HOST=$ENTRY PORT=
+    else
+        echo "init-firewall: bad FIREWALL_ALLOWED_DEST entry '$ENTRY' (want HOST[:PORT])" >&2
         exit 1
     fi
-    HOST=${BASH_REMATCH[1]} PORT=${BASH_REMATCH[2]}
-    IPS=$({ getent ahostsv4 "$HOST" || true; } | awk '{print $1}' | sort -u)
+    IPS=$({ getent ahostsv4 -- "$HOST" || true; } | awk '{print $1}' | sort -u)
     if [ -z "$IPS" ]; then
         echo "init-firewall: cannot resolve '$HOST' (FIREWALL_ALLOWED_DEST)" >&2
         exit 1
     fi
     for IP in $IPS; do
-        iptables -A OUTPUT -p tcp -d "$IP" --dport "$PORT" -j ACCEPT
+        iptables -A OUTPUT -p icmp --icmp-type echo-request -d "$IP" -j ACCEPT
+        if [ -n "$PORT" ]; then
+            iptables -A OUTPUT -p tcp -d "$IP" --dport "$PORT" -j ACCEPT
+            iptables -A OUTPUT -p udp -d "$IP" --dport "$PORT" -j ACCEPT
+        fi
     done
 done
 set +f

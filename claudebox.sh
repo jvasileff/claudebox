@@ -75,7 +75,7 @@ _claudebox_run() {
     [[ -n "$_git_committer_name" ]]  && _env_args+=(-e "AIBOX_GIT_COMMITTER_NAME=$_git_committer_name")
     [[ -n "$_git_committer_email" ]] && _env_args+=(-e "AIBOX_GIT_COMMITTER_EMAIL=$_git_committer_email")
     [[ -n "$_tz" ]]                  && _env_args+=(-e "TZ=$_tz")
-    # Firewall holes (HOST:PORT list, comma or space separated) — see README.
+    # Firewall holes (HOST[:PORT] list, comma or space separated) — see README.
     [[ -n "${FIREWALL_ALLOWED_DEST:-}" ]] \
         && _env_args+=(-e "FIREWALL_ALLOWED_DEST=$FIREWALL_ALLOWED_DEST")
     echo "Pulling latest image..." >&2
@@ -84,6 +84,9 @@ _claudebox_run() {
     # file in it to the shared label at start. A file copied in with a
     # container's private label (cp -a, mv from /tmp) is unreadable to
     # the next container otherwise.
+    # ping_group_range="1000 1000" enables unprivileged ICMP echo sockets
+    # for coder (GID 1000); wider ranges like "0 2147483647" or "0 1000"
+    # fail kernel gid_map validation under rootless podman --userns=keep-id.
     "$_engine" run -it --rm \
         --name "$_vol" \
         --cap-drop=ALL \
@@ -92,6 +95,7 @@ _claudebox_run() {
         --cap-add=SETUID \
         --cap-add=SETGID \
         --cap-add=AUDIT_WRITE \
+        --sysctl="net.ipv4.ping_group_range=1000 1000" \
         "${_env_args[@]}" \
         "${_userns_args[@]}" \
         -v "$_vol:/home/coder/$_state_dir:z" \
